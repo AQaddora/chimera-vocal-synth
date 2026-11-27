@@ -201,9 +201,9 @@ export interface Plan {
   end: number;
 }
 
-/** The language Latin-script words are read in: their script can't tell Turkish from English, so
- *  the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to their own front ends. */
-export type Lang = "en" | "tr";
+/** The language Latin-script words are read in: their script can't tell English, Turkish and
+ *  Finnish apart, so the player chooses (Rust's `syllables::Lang`). Hangul and Cyrillic go to their own front ends. */
+export type Lang = "en" | "tr" | "fi";
 
 export interface Phrase {
   segments: Segment[];
