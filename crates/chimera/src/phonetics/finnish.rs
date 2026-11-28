@@ -20,6 +20,8 @@
 //!     (`y→œ`) with `offglide_share: Some(0.60)` in singing; non-initial `ie uo yö` (`tähtien`)
 //!     split across syllables (`täh-ti-en`).
 
+use std::borrow::Cow;
+
 use super::english::{Phrase, is_phrase_punct, split_keeping};
 use super::mandarin::MandarinLexicon;
 use super::syllables::{FrontEnd, Lang, lyrics_in};
@@ -42,6 +44,45 @@ const LONG_VOWEL: f64 = 1.40;
 /// Spoken duration multiplier for a Finnish diphthong (enough room for both vowel targets,
 /// especially open→close `au` in `laulu` where the lips travel from 2.0 down to 0.14).
 const DIPHTHONG_LEN: f64 = 1.35;
+/// Plain IPA `œ` stays on Klatt's fallback duration in `durations.rs` so IPA Speak is unchanged;
+/// Finnish `ö`/`öö` scales it up here to match Finnish mid vowels (`e`, `o`).
+const OE_DURATION_SCALE: f64 = 2.0;
+/// Sung off-glide shares for Finnish diphthongs: opening (`ie uo yö`) spend 60% on the more open
+/// second half; closing diphthongs (`ai au ei ou …`) spend 45% gliding to the second target.
+const OPENING_DIPHTHONG_SHARE: f64 = 0.60;
+const CLOSING_DIPHTHONG_SHARE: f64 = 0.45;
+
+/// Composes decomposed NFD Finnish letters (`a + ̈`, `o + ̈`, `a + ̊`, `s + ̌`, `z + ̌` and uppercase)
+/// into precomposed NFC form so word recognition never splits on combining marks.
+pub(crate) fn normalize_nfc(text: &str) -> Cow<'_, str> {
+    if !text.contains(['\u{0308}', '\u{030A}', '\u{030C}']) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let combined = match (c, chars.peek().copied()) {
+            ('a', Some('\u{0308}')) => Some('ä'),
+            ('A', Some('\u{0308}')) => Some('Ä'),
+            ('o', Some('\u{0308}')) => Some('ö'),
+            ('O', Some('\u{0308}')) => Some('Ö'),
+            ('a', Some('\u{030A}')) => Some('å'),
+            ('A', Some('\u{030A}')) => Some('Å'),
+            ('s', Some('\u{030C}')) => Some('š'),
+            ('S', Some('\u{030C}')) => Some('Š'),
+            ('z', Some('\u{030C}')) => Some('ž'),
+            ('Z', Some('\u{030C}')) => Some('Ž'),
+            _ => None,
+        };
+        if let Some(comp) = combined {
+            chars.next();
+            out.push(comp);
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
+}
 
 fn is_letter(c: char) -> bool {
     let l = c.to_lowercase().next().unwrap_or(c);
@@ -95,27 +136,26 @@ fn single_vowel_ipa(c: char) -> &'static str {
 /// Returns `(ipa, offglide_share)` for a 2-letter Finnish diphthong.
 fn diphthong_ipa(a: char, b: char) -> Option<(&'static str, Option<f64>)> {
     Some(match (a, b) {
-        // Finnish falling diphthongs with pure Finnish endpoints (avoiding English lax ɪ/ʊ and fronted u)
-        ('a', 'i') => ("ɑ̠i", Some(0.45)),
-        ('a', 'u') => ("ɑ̠u̝", Some(0.52)),
-        ('e', 'i') => ("eɪ", Some(0.42)),
-        ('o', 'u') => ("ou̝", Some(0.50)),
-        ('o', 'i') => ("oi", Some(0.45)),
         // Opening diphthongs: spend ~60% of the sung note on the more open second half
-        ('i', 'e') => ("ie", Some(0.60)),
-        ('u', 'o') => ("ʊɔ", Some(0.60)),
-        ('y', 'ö') => ("yœ", Some(0.60)),
-        // Remaining Finnish closing/front diphthongs
-        ('ä', 'i') => ("æ̞i", Some(0.42)),
-        ('ö', 'i') => ("œi", Some(0.42)),
-        ('u', 'i') => ("u̝i", Some(0.42)),
-        ('y', 'i') => ("yi", Some(0.42)),
-        ('ä', 'y') => ("æ̞y", Some(0.42)),
-        ('ö', 'y') => ("œy", Some(0.42)),
-        ('e', 'u') => ("eu̝", Some(0.42)),
-        ('i', 'u') => ("iu̝", Some(0.42)),
-        ('e', 'y') => ("ey", Some(0.42)),
-        ('i', 'y') => ("iy", Some(0.42)),
+        ('i', 'e') => ("ie", Some(OPENING_DIPHTHONG_SHARE)),
+        ('u', 'o') => ("ʊɔ", Some(OPENING_DIPHTHONG_SHARE)),
+        ('y', 'ö') => ("yœ", Some(OPENING_DIPHTHONG_SHARE)),
+        // Closing diphthongs with pure Finnish endpoints (shared off-glide share)
+        ('a', 'i') => ("ɑ̠i", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('a', 'u') => ("ɑ̠u̝", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('e', 'i') => ("eɪ", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('o', 'u') => ("ou̝", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('o', 'i') => ("oi", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('ä', 'i') => ("æ̞i", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('ö', 'i') => ("œi", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('u', 'i') => ("u̝i", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('y', 'i') => ("yi", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('ä', 'y') => ("æ̞y", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('ö', 'y') => ("œy", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('e', 'u') => ("eu̝", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('i', 'u') => ("iu̝", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('e', 'y') => ("ey", Some(CLOSING_DIPHTHONG_SHARE)),
+        ('i', 'y') => ("iy", Some(CLOSING_DIPHTHONG_SHARE)),
         _ => return None,
     })
 }
@@ -133,8 +173,9 @@ fn sung_geminate_dur(ipa: &str) -> Option<f64> {
 }
 
 /// Tight voice onset time (s) for Finnish voiceless stops `/p t̪ k/`: opens the glottis cleanly
-/// during closure (`ABDUCTION = 0.36`, avoiding `[d]`-like voicing bleed) and tightens the
-/// closing ramp (`18 ms` in `planner.rs`) so there is no English `[tʰ]` breathy tail.
+/// during closure (`ABDUCTION = 0.36`, avoiding `[d]`-like voicing bleed) and opts into the
+/// planner's tightened closing ramp (`short_ramp: Some(true)` → `18 ms`) so there is no English
+/// `[tʰ]` breathy tail.
 const STOP_VOT: f64 = 0.012;
 
 fn seg_consonant(ipa: &str) -> Segment {
@@ -143,6 +184,7 @@ fn seg_consonant(ipa: &str) -> Segment {
         ipa: ipa.to_string(),
         aspirated: stop.then_some(true),
         vot: stop.then_some(STOP_VOT),
+        short_ramp: stop.then_some(true),
         ..Default::default()
     }
 }
@@ -224,8 +266,9 @@ struct RawSyllable {
 /// An apostrophe (`vaa'an`, `ha'un`, `lu'un`) forces a syllable break between identical/hiatus
 /// vowels without splitting the word.
 fn split_syllables(typed: &str) -> Vec<RawSyllable> {
+    let nfc = normalize_nfc(typed);
     let mut syls: Vec<RawSyllable> = Vec::new();
-    for (chunk_idx, chunk) in typed.replace('’', "'").split('\'').enumerate() {
+    for (chunk_idx, chunk) in nfc.replace('’', "'").split('\'').enumerate() {
         let orig: Vec<char> = chunk.chars().filter(|c| is_letter(*c)).collect();
         let lower: Vec<char> = orig.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
         if lower.is_empty() {
@@ -328,12 +371,15 @@ pub fn word(typed: &str) -> Vec<Segment> {
         } else {
             SHORT_VOWEL_FINAL
         };
-        let (ipa, len_scale) = match syl.nucleus.as_slice() {
+        let (ipa, mut len_scale) = match syl.nucleus.as_slice() {
             [a] => (single_vowel_ipa(*a), short_scale),
             [a, b] if a == b => (single_vowel_ipa(*a), if stress == 1 { LONG_VOWEL } else { LONG_VOWEL * 1.25 }),
             [a, b] => (diphthong_ipa(*a, *b).map_or_else(|| single_vowel_ipa(*a), |(d, _)| d), DIPHTHONG_LEN),
             _ => ("ɑ̠", short_scale),
         };
+        if ipa == "œ" {
+            len_scale *= OE_DURATION_SCALE;
+        }
         out.push(Segment { ipa: ipa.into(), stress: Some(stress), length: Some(len_scale), ..Default::default() });
         let mut coda = consonants_to_segments(&syl.coda);
         // Coda `r` before a following onset consonant (`turma`, `perhe`, `kerta`) gets enough
@@ -430,17 +476,18 @@ impl FrontEnd for Finnish {
     }
 }
 
-/// Across word boundaries (`Revontulet leiskuvat`): give an `l` onset enough room after a
-/// voiceless stop coda (`p / t / k`) so the stop's release tail doesn't mask it.
+/// Across word boundaries (`Revontulet leiskuvat`): give a Finnish dental `l̪` onset enough room
+/// after a voiceless stop coda (`p / t̪ / k`) so the stop's release tail doesn't mask it.
+/// Scoped strictly to `l̪` so mixed-script words (e.g. Cyrillic `кот лес`) keep their own timing.
 pub(crate) fn adjust_boundaries(out: &mut [Syllable]) {
     for i in 0..out.len().saturating_sub(1) {
         if out[i].phrase_end {
             continue;
         }
-        let stop_coda = out[i].coda.last().is_some_and(|c| matches!(c.ipa.as_str(), "p" | "t" | "t̪" | "k"));
+        let stop_coda = out[i].coda.last().is_some_and(|c| matches!(c.ipa.as_str(), "p" | "t̪" | "k"));
         if stop_coda
             && let Some(on) = out[i + 1].onset.first_mut()
-            && matches!(on.ipa.as_str(), "l" | "l̪")
+            && on.ipa == "l̪"
             && on.dur.is_none()
         {
             on.dur = Some(0.088);
@@ -455,7 +502,8 @@ pub fn lyrics_to_syllables(text: &str) -> Vec<Syllable> {
 
 /// Finnish text → phrases of segments for Speak mode. Numbers are read out in Finnish.
 pub fn to_phrases(text: &str) -> Vec<Phrase> {
-    let normalized = expand_numbers(&text.replace('’', "'"));
+    let nfc = normalize_nfc(text);
+    let normalized = expand_numbers(&nfc.replace('’', "'"));
     let mut phrases = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut flush = |delim: &str, words: &mut Vec<String>| {
@@ -555,18 +603,50 @@ fn number_words(digits: &str) -> String {
     out.join(" ")
 }
 
+fn is_thousands_sep(c: char) -> bool {
+    matches!(c, ' ' | '\u{00A0}' | '\u{202F}')
+}
+
+fn has_three_digit_group(chars: &[char], sep_idx: usize) -> bool {
+    sep_idx + 3 < chars.len()
+        && is_thousands_sep(chars[sep_idx])
+        && chars[sep_idx + 1].is_ascii_digit()
+        && chars[sep_idx + 2].is_ascii_digit()
+        && chars[sep_idx + 3].is_ascii_digit()
+        && !chars.get(sep_idx + 4).is_some_and(char::is_ascii_digit)
+}
+
 fn expand_numbers(text: &str) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
-        if chars[i].is_ascii_digit() {
+        let neg = matches!(chars[i], '-' | '−')
+            && chars.get(i + 1).is_some_and(char::is_ascii_digit)
+            && (i == 0 || !(is_letter(chars[i - 1]) || chars[i - 1].is_ascii_digit()));
+        if neg || chars[i].is_ascii_digit() {
+            if neg {
+                i += 1;
+            }
             let mut int_digits = String::new();
             while i < chars.len() && chars[i].is_ascii_digit() {
                 int_digits.push(chars[i]);
                 i += 1;
             }
+            // Space-grouped Finnish thousands (`1 000`, `12 500`, `1 000 000`): absorb trailing
+            // 3-digit groups when the leading group is 1–3 digits.
+            if int_digits.len() <= 3 {
+                while has_three_digit_group(&chars, i) {
+                    int_digits.push(chars[i + 1]);
+                    int_digits.push(chars[i + 2]);
+                    int_digits.push(chars[i + 3]);
+                    i += 4;
+                }
+            }
             out.push(' ');
+            if neg {
+                out.push_str("miinus ");
+            }
             out.push_str(&number_words(&int_digits));
             if i + 1 < chars.len() && chars[i] == ',' && chars[i + 1].is_ascii_digit() {
                 i += 1;

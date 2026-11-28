@@ -53,7 +53,6 @@ fn table(ipa: &str) -> Option<(f64, f64)> {
         // inherent, and an unstressed /ɯ/ inside a word lasted ~40 ms)
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
-        "œ" => (170.0, 70.0),
         "ɯ" => (135.0, 40.0),
         // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech)
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "oi" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),

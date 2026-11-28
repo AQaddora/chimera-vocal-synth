@@ -297,6 +297,7 @@ pub struct TimedSegment<'a> {
     pub f0: Option<f64>,
     pub aspirated: Option<bool>,
     pub vot: Option<f64>,
+    pub short_ramp: Option<bool>,
     pub nasalized: Option<bool>,
     pub palatalized: Option<bool>,
     pub breathy: Option<bool>,
@@ -322,6 +323,7 @@ struct Seg<'a> {
     glide_from: bool,
     aspirated: Option<bool>,
     vot: Option<f64>,
+    short_ramp: Option<bool>,
     nasalized: Option<bool>,
     palatalized: Option<bool>,
     breathy: Option<bool>,
@@ -423,6 +425,7 @@ pub fn plan_utterance(input: &[Segment], o: &PlanOptions) -> Plan {
             f0: s.f0,
             aspirated,
             vot: s.vot,
+            short_ramp: s.short_ramp,
             nasalized: s.nasalized,
             palatalized: s.palatalized,
             breathy: s.breathy,
@@ -456,10 +459,10 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
             };
             for (i, p) in parts.iter().enumerate() {
                 let dur = base * shares.get(i).copied().unwrap_or(1.0);
-                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, glide: None });
+                segs.push(Seg { ipa: p, dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: i > 0, aspirated: None, vot: None, short_ramp: None, nasalized: s.nasalized, palatalized: None, breathy: s.breathy, glide: None });
             }
         } else {
-            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, glide: s.glide });
+            segs.push(Seg { ipa: s.ipa, dur: s.dur, stress: s.stress, f0: s.f0, def: None, vowel: None, glide_from: false, aspirated: s.aspirated, vot: s.vot, short_ramp: s.short_ramp, nasalized: s.nasalized, palatalized: s.palatalized, breathy: s.breathy, glide: s.glide });
         }
     }
     for s in segs.iter_mut() {
@@ -627,13 +630,15 @@ pub fn plan_timed<'a>(input: impl Iterator<Item = TimedSegment<'a>>, o: &PlanOpt
                     (true, Some(v)) => js_max(0.0, 0.4 * DEFAULT_VOT + v - DEFAULT_VOT) / rate,
                     (false, _) => 0.012 * 0.4,
                 };
-                // A short explicit VOT (< 30 ms) also tightens the glottal closing ramp so the
-                // folds open cleanly during closure (0.36, no [d] bleed) and snap shut right on
-                // release without an English [tʰ] breathy tail.
-                let (open_frac, ramp_out) = match (aspirated, s.vot) {
-                    (true, Some(v)) if v < ramp_vot => (0.10, js_max(0.010, 0.045 * (v / ramp_vot))),
-                    (true, _) => (0.25, 0.045),
-                    (false, _) => (0.25, 0.02),
+                // Only when a front end explicitly opts in (`short_ramp: Some(true)`), a short VOT
+                // (< 30 ms) also tightens the glottal closing ramp so the folds open early during
+                // closure (0.36, no [d] bleed) and snap shut on release without an English [tʰ]
+                // breathy tail. Other front ends (including Mandarin's compressed fast-song VOT)
+                // keep the standard 45 ms ramp.
+                let (open_frac, ramp_out) = match (aspirated, s.short_ramp == Some(true), s.vot) {
+                    (true, true, Some(v)) if v < ramp_vot => (0.10, js_max(0.010, 0.045 * (v / ramp_vot))),
+                    (true, _, _) => (0.25, 0.045),
+                    (false, _, _) => (0.25, 0.02),
                 };
                 let g = Gesture::new(t0 + open_frac * dur, t1 + past, 0.035, ramp_out, 6.0, one(ControlKey::ABDUCTION, if aspirated { 0.36 } else { 0.22 })).label("aspiration");
                 voiced_again = g.end();

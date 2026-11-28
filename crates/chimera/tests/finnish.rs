@@ -16,6 +16,7 @@ fn letters_diphthongs_and_unaspirated_stops() {
     assert_eq!(ipa(&w), "kieros");
     assert_eq!(w[0].aspirated, Some(true));
     assert_eq!(w[0].vot, Some(0.012));
+    assert_eq!(w[0].short_ramp, Some(true));
     assert_eq!(w[1].ipa, "ie");
     assert_eq!(w[1].stress, Some(1));
     assert_eq!(w[2].length, Some(2.2)); // geminate rr
@@ -65,6 +66,85 @@ fn numbers_are_read_out_in_finnish() {
     let p = to_phrases("Kierros 14, arvo 3,05.");
     assert_eq!(p[0].words, ["kierros", "neljätoista"]);
     assert_eq!(p[1].words, ["arvo", "kolme", "pilkku", "nolla", "viisi"]);
+
+    // Negative numbers (ASCII hyphen & Unicode minus) and space-grouped thousands
+    assert_eq!(to_phrases("-3")[0].words, ["miinus", "kolme"]);
+    assert_eq!(to_phrases("−12,5")[0].words, ["miinus", "kaksitoista", "pilkku", "viisi"]);
+    assert_eq!(to_phrases("1 000")[0].words, ["tuhat"]);
+    assert_eq!(to_phrases("12 500")[0].words, ["kaksitoista", "tuhatta", "viisisataa"]);
+    assert_eq!(to_phrases("1\u{00A0}000\u{00A0}000")[0].words, ["miljoona"]);
+    // Ungrouped separate numbers stay separate
+    assert_eq!(to_phrases("1 2")[0].words, ["yksi", "kaksi"]);
+}
+
+#[test]
+fn decomposed_nfd_input_matches_precomposed_in_speak_and_sing() {
+    // a + combining diaeresis, o + combining diaeresis
+    assert_eq!(lyrics_to_syllables("a\u{0308}iti"), lyrics_to_syllables("äiti"));
+    assert_eq!(lyrics_to_syllables("yo\u{0308}"), lyrics_to_syllables("yö"));
+    assert_eq!(lyrics_to_syllables("A\u{0308}ITI YO\u{0308}"), lyrics_to_syllables("ÄITI YÖ"));
+    assert_eq!(to_phrases("a\u{0308}iti yo\u{0308}lla\u{0308}"), to_phrases("äiti yöllä"));
+}
+
+#[test]
+fn finnish_boundary_retiming_does_not_touch_other_scripts() {
+    let ru_in_en = lyrics_in("кот лес", &|_: &str, _| Vec::new(), &Default::default(), Lang::En);
+    let ru_in_fi = lyrics_in("кот лес", &|_: &str, _| Vec::new(), &Default::default(), Lang::Fi);
+    assert_eq!(ru_in_fi, ru_in_en);
+}
+
+#[test]
+fn melismas_preserve_diphthong_offglide_share() {
+    let syls = lyrics_to_syllables("yö -");
+    assert_eq!(syls.len(), 2);
+    assert_eq!(syls[0].offglide_share, Some(0.60));
+    let notes: Vec<SungNote> = syls.into_iter().map(|syl| SungNote { midi: 64.0, beats: 1.0, syl }).collect();
+    let plan = plan_song(&notes, &SongOptions { body: BodyMix::from("female"), bpm: 120.0, t0: 0.3, vibrato: 0.0 });
+    // Second note (melisma) carries the opening diphthong's 60% off-glide onto `œ`
+    let y_seg = plan.segments.iter().filter(|s| s.ipa == "y").last().expect("y on second note");
+    let oe_seg = plan.segments.iter().filter(|s| s.ipa == "œ").last().expect("œ on second note");
+    let y_dur = y_seg.t1 - y_seg.t0;
+    let oe_dur = oe_seg.t1 - oe_seg.t0;
+    assert!(oe_dur > y_dur * 1.3, "expected 60/40 split on melisma, got y={y_dur:.3}s oe={oe_dur:.3}s");
+}
+
+#[test]
+fn short_ramp_is_finnish_opt_in_and_ipa_oe_duration_is_unchanged() {
+    // 1. Fast Mandarin `mā pà` at 120 BPM (two 1/8-beat notes) scales VOT below 30 ms,
+    //    but must keep the standard 45 ms aspiration ramp-out (not Finnish's short ramp).
+    let zh = lyrics_in("mā pà", &|_: &str, _| Vec::new(), &Default::default(), Lang::En);
+    let notes: Vec<SungNote> = zh.into_iter().map(|syl| SungNote { midi: 64.0, beats: 0.125, syl }).collect();
+    let plan = plan_song(&notes, &SongOptions { body: BodyMix::from("male"), bpm: 120.0, t0: 0.3, vibrato: 0.0 });
+    let asp = plan.gestures.iter().find(|g| g.label.as_ref().map(|l| l.as_str()) == Some("aspiration")).expect("Mandarin aspiration");
+    assert!((asp.ramp_out - 0.045).abs() < 1e-6, "Mandarin ramp_out changed: {}", asp.ramp_out);
+
+    // 1b. Finnish stop with short_ramp: Some(true) DOES use the tighter ramp-out (Speak & Sing).
+    let fi_inputs: Vec<_> = to_phrases("tuli").into_iter().map(|p| chimera::phonetics::planner::PhraseInput {
+        segments: p.segments,
+        intonation: Some(p.intonation),
+        pause: Some(p.pause),
+    }).collect();
+    let fi_plan = plan_phrases(&fi_inputs, &PlanOptions { body: BodyMix::from("male"), t0: 0.0, ..Default::default() });
+    let fi_asp = fi_plan.gestures.iter().find(|g| g.label.as_ref().map(|l| l.as_str()) == Some("aspiration")).expect("Finnish aspiration");
+    assert!(fi_asp.ramp_out < 0.025, "expected Finnish short aspiration ramp_out, got {}", fi_asp.ramp_out);
+
+    let fi_notes: Vec<SungNote> = lyrics_to_syllables("tuli").into_iter().map(|syl| SungNote { midi: 64.0, beats: 0.5, syl }).collect();
+    let fi_sing = plan_song(&fi_notes, &SongOptions { body: BodyMix::from("male"), bpm: 120.0, t0: 0.3, vibrato: 0.0 });
+    let fi_sing_asp = fi_sing.gestures.iter().find(|g| g.label.as_ref().map(|l| l.as_str()) == Some("aspiration")).expect("Finnish sung aspiration");
+    assert!(fi_sing_asp.ramp_out < 0.025, "expected Finnish sung short aspiration ramp_out, got {}", fi_sing_asp.ramp_out);
+
+    // 2. Stressed plain IPA `ˈœ` stays at Klatt's fallback duration (~92.8 ms), not 210 ms.
+    let ipa_plan = plan_phrases(
+        &[chimera::phonetics::planner::PhraseInput {
+            segments: vec![Segment { ipa: "œ".into(), stress: Some(1), word_end: Some(true), ..Default::default() }],
+            intonation: Some(chimera::phonetics::Intonation::Statement),
+            pause: Some(0.3),
+        }],
+        &PlanOptions { body: BodyMix::from("male"), t0: 0.0, ..Default::default() },
+    );
+    let oe = &ipa_plan.segments[0];
+    let dur = oe.t1 - oe.t0;
+    assert!((dur - 0.0928).abs() < 0.002, "IPA ˈœ duration changed: {dur:.4}s");
 }
 
 #[test]

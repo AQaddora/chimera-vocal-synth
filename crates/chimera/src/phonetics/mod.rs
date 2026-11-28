@@ -50,6 +50,11 @@ pub struct Segment {
     /// decides it (Korean's lax stops aspirate briefly, its aspirated ones long); None: 50 ms
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vot: Option<f64>,
+    /// tighten the glottal closing ramp on an aspirated stop with a short `vot` so the folds open
+    /// early during closure and snap shut on release (Finnish unaspirated /p t̪ k/); None or false:
+    /// standard 45 ms aspiration ramp regardless of `vot`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_ramp: Option<bool>,
     /// a vowel said with the velum lowered (IPA combining tilde); None or false: oral
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nasalized: Option<bool>,
