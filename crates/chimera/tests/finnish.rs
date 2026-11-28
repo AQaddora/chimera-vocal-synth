@@ -145,6 +145,22 @@ fn short_ramp_is_finnish_opt_in_and_ipa_oe_duration_is_unchanged() {
     let oe = &ipa_plan.segments[0];
     let dur = oe.t1 - oe.t0;
     assert!((dur - 0.0928).abs() < 0.002, "IPA ˈœ duration changed: {dur:.4}s");
+
+    // 3. Phrase-final short unstressed vowels: heavy `kettu` stays crisp (~45 ms) while light `CVCV` `talo` stays fuller (~65 ms).
+    let final_dur = |text: &str| {
+        let inputs: Vec<_> = to_phrases(text).into_iter().map(|p| chimera::phonetics::planner::PhraseInput {
+            segments: p.segments,
+            intonation: Some(p.intonation),
+            pause: Some(p.pause),
+        }).collect();
+        let plan = plan_phrases(&inputs, &PlanOptions { body: BodyMix::from("female"), t0: 0.0, ..Default::default() });
+        let last = plan.segments.last().expect("final segment");
+        last.t1 - last.t0
+    };
+    let kettu_u = final_dur("kettu");
+    let talo_o = final_dur("talo");
+    assert!((kettu_u - 0.045).abs() < 0.002, "expected crisp phrase-final short u in kettu, got {kettu_u:.4}s");
+    assert!((talo_o - 0.065).abs() < 0.002, "expected half-long phrase-final o in talo, got {talo_o:.4}s");
 }
 
 #[test]

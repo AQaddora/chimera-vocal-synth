@@ -38,6 +38,15 @@ const GEMINATE: f64 = 2.2;
 const SHORT_VOWEL_STRESSED: f64 = 0.55;
 const SHORT_VOWEL_MEDIAL: f64 = 1.00;
 const SHORT_VOWEL_FINAL: f64 = 0.60;
+/// Explicit target durations (s) for an open phrase-final unstressed short Finnish vowel,
+/// counteracting Klatt's English phrase-final lengthening (`p *= 1.4`) plus Chimera's 50 ms
+/// breath ramp-out so words like `kettu` / `kukka` don't sound doubled (`kettuu` / `kukkaa`),
+/// while keeping high vowels (`i`/`y` in `mökki`/`pölkky`) above 45 ms, light `CVCV` half-long
+/// vowels (`talo`, `kala`) slightly fuller, and vowel hiatus (`lämpöä`, `taloa`) distinct.
+/// Mid-phrase (`kettu juoksee`) and doubled vowels (`kettuu`) are untouched.
+/// Additionally noticed during ear testing of the fixes for issues found in PR #188 review.
+const PHRASE_FINAL_SHORT_HEAVY: f64 = 0.045;
+const PHRASE_FINAL_SHORT_LIGHT: f64 = 0.065;
 /// Spoken duration multiplier for a doubled Finnish vowel (`aa`, `ee`, `uu`, `ää`, …): ~2.5× a
 /// short vowel (`0.55` vs `1.40`) so `tuli / tuuli / tulli` contrast drastically.
 const LONG_VOWEL: f64 = 1.40;
@@ -521,6 +530,39 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
         }
         if segs.is_empty() {
             return;
+        }
+        // Cap an open phrase-final unstressed short vowel so Klatt's English phrase-final
+        // lengthening (+ breath ramp-out) doesn't make `kettu` / `kukka` sound doubled,
+        // while keeping light `CVCV` (`talo`, `kala`) and vowel hiatus (`lämpöä`, `taloa`) fuller.
+        let word_start = segs[..segs.len() - 1]
+            .iter()
+            .rposition(|s| s.word_end == Some(true))
+            .map_or(0, |i| i + 1);
+        let word_segs = &segs[word_start..];
+        let is_short_final = |len: f64| {
+            (len - SHORT_VOWEL_FINAL).abs() < 1e-6 || (len - SHORT_VOWEL_FINAL * OE_DURATION_SCALE).abs() < 1e-6
+        };
+        let is_short_stressed = |len: f64| {
+            (len - SHORT_VOWEL_STRESSED).abs() < 1e-6 || (len - SHORT_VOWEL_STRESSED * OE_DURATION_SCALE).abs() < 1e-6
+        };
+        if let Some(last) = word_segs.last()
+            && last.stress == Some(0)
+            && last.length.is_some_and(is_short_final)
+        {
+            let hiatus = word_segs.len() >= 2 && word_segs[word_segs.len() - 2].stress.is_some();
+            let vowel_indices: Vec<usize> = word_segs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| s.stress.is_some().then_some(i))
+                .collect();
+            let light_cvcv = vowel_indices.len() == 2
+                && word_segs[vowel_indices[0]].length.is_some_and(is_short_stressed)
+                && vowel_indices[1] - vowel_indices[0] == 2
+                && word_segs[vowel_indices[0] + 1].length.is_none();
+            let target = if hiatus || light_cvcv { PHRASE_FINAL_SHORT_LIGHT } else { PHRASE_FINAL_SHORT_HEAVY };
+            let last_mut = segs.last_mut().unwrap();
+            last_mut.dur = Some(target);
+            last_mut.length = None;
         }
         let pause = if delim.contains(['.', '!', '?']) {
             0.35
