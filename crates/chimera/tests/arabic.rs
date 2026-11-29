@@ -205,6 +205,7 @@ fn ta_marbuta_is_short_in_pause_and_at_before_case_vowel() {
     let pause_segments = arabic::word_segments("\u{0645}\u{064e}\u{062f}\u{0631}\u{064e}\u{0633}\u{064e}\u{0629}", ArabicDialect::Msa);
     let pause = ipa(&pause_segments);
     assert_eq!(pause.last(), Some(&"a"));
+    assert_eq!(pause.iter().filter(|p| matches!(**p, "a" | "i" | "u")).count(), 3);
     assert!(!arabic::word_segments("\u{0645}\u{064e}\u{062f}\u{0631}\u{064e}\u{0633}\u{064e}\u{0629}", ArabicDialect::Msa).iter().any(|s| s.dur == Some(0.18)));
     let case_segments = arabic::word_segments("\u{0645}\u{064e}\u{062f}\u{0631}\u{064e}\u{0633}\u{064e}\u{0629}\u{064f}", ArabicDialect::Msa);
     let case_form = ipa(&case_segments);
