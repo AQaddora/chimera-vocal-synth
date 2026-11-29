@@ -67,9 +67,12 @@ fn numbers_are_read_out_in_finnish() {
     assert_eq!(p[0].words, ["kierros", "neljätoista"]);
     assert_eq!(p[1].words, ["arvo", "kolme", "pilkku", "nolla", "viisi"]);
 
-    // Negative numbers (ASCII hyphen & Unicode minus) and space-grouped thousands
+    // Negative numbers (attached or spaced, ASCII hyphen & Unicode minus) and space-grouped thousands
     assert_eq!(to_phrases("-3")[0].words, ["miinus", "kolme"]);
     assert_eq!(to_phrases("−12,5")[0].words, ["miinus", "kaksitoista", "pilkku", "viisi"]);
+    assert_eq!(to_phrases("sää on − 3")[0].words, ["sää", "on", "miinus", "kolme"]);
+    assert_eq!(to_phrases("sää on - 3")[0].words, ["sää", "on", "miinus", "kolme"]);
+    assert_eq!(to_phrases("sää on −\u{00A0}3,5")[0].words, ["sää", "on", "miinus", "kolme", "pilkku", "viisi"]);
     assert_eq!(to_phrases("1 000")[0].words, ["tuhat"]);
     assert_eq!(to_phrases("12 500")[0].words, ["kaksitoista", "tuhatta", "viisisataa"]);
     assert_eq!(to_phrases("1\u{00A0}000\u{00A0}000")[0].words, ["miljoona"]);
@@ -98,7 +101,8 @@ fn melismas_preserve_diphthong_offglide_share() {
     let syls = lyrics_to_syllables("yö -");
     assert_eq!(syls.len(), 2);
     assert_eq!(syls[0].offglide_share, Some(0.60));
-    let notes: Vec<SungNote> = syls.into_iter().map(|syl| SungNote { midi: 64.0, beats: 1.0, syl }).collect();
+    assert_eq!(syls[1].offglide_share, Some(0.60));
+    let notes: Vec<SungNote> = syls.iter().cloned().map(|syl| SungNote { midi: 64.0, beats: 1.0, syl }).collect();
     let plan = plan_song(&notes, &SongOptions { body: BodyMix::from("female"), bpm: 120.0, t0: 0.3, vibrato: 0.0 });
     // Second note (melisma) carries the opening diphthong's 60% off-glide onto `œ`
     let y_seg = plan.segments.iter().filter(|s| s.ipa == "y").last().expect("y on second note");
@@ -106,6 +110,18 @@ fn melismas_preserve_diphthong_offglide_share() {
     let y_dur = y_seg.t1 - y_seg.t0;
     let oe_dur = oe_seg.t1 - oe_seg.t0;
     assert!(oe_dur > y_dur * 1.3, "expected 60/40 split on melisma, got y={y_dur:.3}s oe={oe_dur:.3}s");
+
+    // Melisma split across a rest (`[[64,1],[0,1],[64,1]]` starts a new `plan_song` call with
+    // the continuation syllable alone) must still keep the 60% off-glide share (~180 ms y / ~270 ms œ).
+    let after_rest = plan_song(
+        &[SungNote { midi: 64.0, beats: 1.0, syl: syls[1].clone() }],
+        &SongOptions { body: BodyMix::from("female"), bpm: 120.0, t0: 1.3, vibrato: 0.0 },
+    );
+    let ry = after_rest.segments.iter().find(|s| s.ipa == "y").expect("y after rest");
+    let roe = after_rest.segments.iter().find(|s| s.ipa == "œ").expect("œ after rest");
+    let ry_dur = ry.t1 - ry.t0;
+    let roe_dur = roe.t1 - roe.t0;
+    assert!(roe_dur > ry_dur * 1.3, "expected 60/40 split after rest, got y={ry_dur:.3}s oe={roe_dur:.3}s");
 }
 
 #[test]

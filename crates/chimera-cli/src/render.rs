@@ -275,7 +275,7 @@ pub fn finnish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let name = arg(a, 0, "out/finnish");
     let text = arg(a, 1, "Revontulet leiskuvat talven yllä.");
     let body_name = arg(a, 2, "female");
-    let s = say_phrases(&finnish::to_phrases(text), body_name)?;
+    let s = say_phrases(&finnish::to_phrases(text), body_name, false)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;

@@ -663,13 +663,24 @@ fn expand_numbers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < chars.len() {
-        let neg = matches!(chars[i], '-' | '−')
-            && chars.get(i + 1).is_some_and(char::is_ascii_digit)
-            && (i == 0 || !(is_letter(chars[i - 1]) || chars[i - 1].is_ascii_digit()));
-        if neg || chars[i].is_ascii_digit() {
-            if neg {
-                i += 1;
+        let neg_digit = if matches!(chars[i], '-' | '−')
+            && (i == 0 || !(is_letter(chars[i - 1]) || chars[i - 1].is_ascii_digit()))
+        {
+            let mut j = i + 1;
+            while j < chars.len() && is_thousands_sep(chars[j]) {
+                j += 1;
             }
+            chars.get(j).is_some_and(char::is_ascii_digit).then_some(j)
+        } else {
+            None
+        };
+        if neg_digit.is_some() || chars[i].is_ascii_digit() {
+            let neg = if let Some(j) = neg_digit {
+                i = j;
+                true
+            } else {
+                false
+            };
             let mut int_digits = String::new();
             while i < chars.len() && chars[i].is_ascii_digit() {
                 int_digits.push(chars[i]);
