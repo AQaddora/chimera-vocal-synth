@@ -166,6 +166,7 @@ fn tokenize(input: &str, gaps: &mut Gaps) -> Vec<Segment> {
     let mut out: Vec<Segment> = Vec::new();
     let mut stress = 0u8;
     let mut i = 0;
+    let mut last_token_end = None;
     let known = known();
     while i < s.len() {
         let ch = s[i];
@@ -202,9 +203,8 @@ fn tokenize(input: &str, gaps: &mut Gaps) -> Vec<Segment> {
             if let Some(last) = out.last_mut() {
                 let mut emphatic = last.ipa.clone();
                 emphatic.push(ch);
-                let separated_by_whitespace = i > 0 && s[i - 1].is_whitespace();
                 if last.word_end != Some(true)
-                    && !separated_by_whitespace
+                    && last_token_end == Some(i)
                     && consonant(&emphatic).is_some()
                 {
                     last.ipa = emphatic;
@@ -293,6 +293,7 @@ fn tokenize(input: &str, gaps: &mut Gaps) -> Vec<Segment> {
             add(&mut gaps.marked, format!("{tok}{unread}"));
         }
         out.push(Segment { ipa: tok, stress: Some(if is_v { stress } else { 0 }), nasalized: (is_v && nasalized).then_some(true), breathy: (is_v && breathy).then_some(true), ..Default::default() });
+        last_token_end = Some(i);
         if is_v {
             stress = 0;
         }

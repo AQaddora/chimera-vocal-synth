@@ -35,11 +35,11 @@ fn alif_lengthens_the_vowel_and_shadda_lengthens_its_consonant() {
     let shadda = arabic::word_segments("مُدَرِّس", ArabicDialect::Msa);
     assert_eq!(
         shadda.iter().find(|s| s.ipa == "ɾ").unwrap().dur,
-        Some(0.12)
+        Some(0.24)
     );
 
     let sun = arabic::word_segments("الشَّمْس", ArabicDialect::Msa);
-    assert_eq!(sun.iter().find(|s| s.ipa == "ʃ").unwrap().dur, Some(0.12));
+    assert_eq!(sun.iter().find(|s| s.ipa == "ʃ").unwrap().dur, Some(0.24));
 }
 
 #[test]
@@ -122,6 +122,9 @@ fn emphatic_letters_keep_a_separate_retracted_tongue_articulation() {
     assert!(chimera::phonetics::ipa::skipped_ipa("sˤ").is_empty());
     assert_eq!(ipa(&chimera::phonetics::ipa::tokenize_ipa("s\tˤa")), ["s", "a"]);
     assert_eq!(ipa(&chimera::phonetics::ipa::tokenize_ipa("s\u{00a0}ˤa")), ["s", "a"]);
+    assert_eq!(ipa(&chimera::phonetics::ipa::tokenize_ipa("s\u{feff}ˤa")), ["s", "a"]);
+    assert_eq!(ipa(&chimera::phonetics::ipa::tokenize_ipa("s/ˤa")), ["s", "a"]);
+    assert_eq!(ipa(&chimera::phonetics::ipa::tokenize_ipa("s\tˈˤa")), ["s", "a"]);
 }
 
 #[test]
@@ -216,4 +219,44 @@ fn arabic_stress_and_onsets_follow_msa_rules() {
         .word("\u{0645}\u{064e}\u{0643}\u{0652}\u{062a}\u{064e}\u{0628}");
     assert_eq!(maktab.len(), 2);
     assert_eq!(maktab[0].coda.last().map(|s| s.ipa.as_str()), Some("k"));
+}
+
+#[test]
+fn common_unvocalized_glides_and_plural_waw_have_vowels() {
+    assert_eq!(ipa(&arabic::word_segments("\u{0641}\u{064A}", ArabicDialect::Msa)), ["f", "i"]);
+    assert_eq!(ipa(&arabic::word_segments("\u{0628}\u{064A}\u{062A}", ArabicDialect::Msa)), ["b", "a", "j", "t"]);
+    assert_eq!(ipa(&arabic::word_segments("\u{0643}\u{064A}\u{0641}", ArabicDialect::Msa)), ["k", "a", "j", "f"]);
+    let plural = arabic::word_segments("\u{0643}\u{064E}\u{062A}\u{064E}\u{0628}\u{064F}\u{0648}\u{0627}", ArabicDialect::Msa);
+    assert_eq!(plural.iter().filter(|s| s.ipa == "a" || s.ipa == "u" || s.ipa == "i").count(), 3);
+}
+
+#[test]
+fn article_is_shared_by_lam_and_sun_assimilation() {
+    for word in ["\u{0627}\u{0644}\u{0634}\u{064E}\u{0651}\u{0645}\u{0652}\u{0633}", "\u{0671}\u{0644}\u{0634}\u{0651}\u{0645}\u{0652}\u{0633}", "\u{0648}\u{064E}\u{0627}\u{0644}\u{0634}\u{0651}\u{0645}\u{0652}\u{0633}"] {
+        let segments = arabic::word_segments(word, ArabicDialect::Msa);
+        let phones = ipa(&segments);
+        assert!(!phones.contains(&"l"), "article lām remained in {word:?}: {phones:?}");
+        assert!(phones.iter().any(|p| *p == "ʃ"));
+    }
+}
+
+#[test]
+fn arabic_normalization_keeps_hamza_madda_and_lam_alif() {
+    assert!(ipa(&arabic::word_segments("\u{0633}\u{064E}\u{0627}\u{0654}\u{064E}\u{0644}\u{064E}", ArabicDialect::Msa)).contains(&"ʔ"));
+    assert!(ipa(&arabic::word_segments("\u{0627}\u{0653}\u{0643}\u{064F}\u{0644}\u{064F}", ArabicDialect::Msa)).contains(&"ʔ"));
+    assert!(!arabic::word_segments("\u{FEFB}", ArabicDialect::Msa).is_empty());
+}
+
+#[test]
+fn arabic_spelling_labels_follow_syllable_boundaries() {
+    let syllables = lyrics_in_with_dialect("\u{0623}\u{064E}\u{0646}\u{0652}\u{062A}\u{064E}", &EnglishG2P::new(), &MandarinLexicon::new(), Lang::Ar, ArabicDialect::Msa);
+    let spelling: Vec<&str> = syllables.iter().map(|s| s.text.as_str()).collect();
+    assert_eq!(spelling, ["أَنْ", "تَ"]);
+}
+
+#[test]
+fn arabic_digits_use_the_same_number_rule_as_ascii_digits() {
+    let phrases = arabic::text_to_phrases("\u{0643}\u{062A}\u{0627}\u{0628} \u{0661}\u{0662}", &EnglishG2P::new(), ArabicDialect::Msa);
+    let words: Vec<String> = phrases.into_iter().flat_map(|p| p.words).collect();
+    assert!(words.iter().any(|w| w == "twelve"));
 }

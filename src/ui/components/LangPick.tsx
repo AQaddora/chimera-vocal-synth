@@ -17,7 +17,7 @@ export function LangPick(props: { value: Lang; onChange: (l: Lang) => void; off?
           {l.label}
         </Chip>
       ))}
-      {props.value === "ar" && props.arabicDialect && props.onArabicDialect && (
+      {!props.off && props.value === "ar" && props.arabicDialect && props.onArabicDialect && (
         <Menu label="Arabic pronunciation" value={props.arabicDialect} options={[{ value: "msa", label: "Standard Arabic" }, { value: "egyptian", label: "Egyptian" }]} onChange={(d) => props.onArabicDialect?.(d as ArabicDialect)} />
       )}
     </div>

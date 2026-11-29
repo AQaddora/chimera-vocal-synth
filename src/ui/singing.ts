@@ -131,6 +131,7 @@ export const useSing = create<SingState>((set, get) => ({
   },
   setArabicDialect: (arabicDialect) => {
     const s = get();
+    stopDemo();
     set({ arabicDialect, syllables: lyricsToSyllables(s.lyrics, s.lang, arabicDialect), cursor: 0 });
   },
   setCursor: (i) => {

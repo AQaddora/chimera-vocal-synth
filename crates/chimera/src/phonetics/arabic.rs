@@ -43,6 +43,15 @@ fn continues(c: char) -> bool {
 
 fn glyphs(word: &str) -> Vec<Glyph> {
     let mut out: Vec<Glyph> = Vec::new();
+    let word = word
+        .replace('\u{FEF5}', "\u{0644}\u{0622}")
+        .replace('\u{FEF6}', "\u{0644}\u{0622}")
+        .replace('\u{FEF7}', "\u{0644}\u{0623}")
+        .replace('\u{FEF8}', "\u{0644}\u{0623}")
+        .replace('\u{FEF9}', "\u{0644}\u{0625}")
+        .replace('\u{FEFA}', "\u{0644}\u{0625}")
+        .replace('\u{FEFB}', "\u{0644}\u{0627}")
+        .replace('\u{FEFC}', "\u{0644}\u{0627}");
     for c in word.chars() {
         if c == '\u{0640}' {
             continue;
@@ -53,6 +62,11 @@ fn glyphs(word: &str) -> Vec<Glyph> {
                     '\u{064E}' | '\u{064B}' => g.vowel = Some("a"),
                     '\u{0650}' | '\u{064D}' => g.vowel = Some("i"),
                     '\u{064F}' | '\u{064C}' => g.vowel = Some("u"),
+                    '\u{0653}' => g.letter = '\u{0622}',
+                    '\u{0654}' if g.letter == '\u{0627}' => g.letter = '\u{0623}',
+                    '\u{0655}' if g.letter == '\u{0627}' => g.letter = '\u{0625}',
+                    '\u{0654}' if g.letter == '\u{0648}' => g.letter = '\u{0624}',
+                    '\u{0654}' if g.letter == '\u{064A}' => g.letter = '\u{0626}',
                     '\u{0652}' => g.sukun = true,
                     '\u{0651}' => g.shadda = true,
                     '\u{0670}' => g.dagger_alif = true,
@@ -118,6 +132,31 @@ fn is_sun_letter(c: char) -> bool {
     "تثدذرزسشصضطظلن".contains(c)
 }
 
+fn is_alif(c: char) -> bool {
+    matches!(c, '\u{0627}' | '\u{0671}')
+}
+
+fn article_lam_index(gs: &[Glyph]) -> Option<usize> {
+    (1..gs.len()).find(|&i| {
+        if gs[i].vowel.is_some() || gs[i].sukun || gs[i].shadda {
+            return false;
+        }
+        if gs[i].letter != '\u{0644}' || !gs.get(i + 1).is_some_and(|g| is_sun_letter(g.letter)) {
+            return false;
+        }
+        let Some(alif) = i.checked_sub(1) else { return false };
+        if !is_alif(gs[alif].letter) || gs[alif].vowel.is_some() {
+            return false;
+        }
+        alif == 0
+            || (alif == 1
+                && matches!(
+                    gs[0].letter,
+                    '\u{0648}' | '\u{0641}' | '\u{0628}' | '\u{0643}' | '\u{0644}'
+                ))
+    })
+}
+
 fn is_vowel_segment(s: &Segment) -> bool {
     matches!(s.ipa.as_str(), "a" | "i" | "u")
 }
@@ -148,19 +187,19 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
             .filter(|g| is_letter(g.letter) && !matches!(g.letter, 'ا' | 'و' | 'ي' | 'ى'))
             .all(|g| g.vowel.is_some() || g.sukun || g.shadda || g.tanwin);
     let mut out: Vec<Segment> = Vec::with_capacity(gs.len() * 2);
+    let article = article_lam_index(&gs);
 
     for (i, g) in gs.iter().enumerate() {
         let next = gs.get(i + 1).map(|n| n.letter);
         let previous = i.checked_sub(1).and_then(|j| gs.get(j)).map(|p| p.letter);
-        // Assimilation belongs to the definite article at the start of a word.
-        // A lām after an ordinary alif is a real consonant.
-        let article_lam = i == 1
-            && g.letter == 'ل'
-            && previous == Some('ا')
-            && gs[0].vowel.is_none()
-            && next.is_some_and(is_sun_letter);
-        let sun_assimilated =
-            i >= 2 && gs[i - 1].letter == 'ل' && gs[i - 2].letter == 'ا' && is_sun_letter(g.letter);
+        let final_unmarked_glide = !vowelled
+            && g.vowel.is_none()
+            && !g.shadda
+            && !g.sukun
+            && matches!(g.letter, '\u{0648}' | '\u{064A}')
+            && next.is_none();
+        let article_lam = article == Some(i);
+        let sun_assimilated = article == i.checked_sub(1) && is_sun_letter(g.letter);
         if article_lam {
             continue;
         }
@@ -178,10 +217,11 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
         } else {
             consonant(g.letter, dialect)
         };
+        let c = if final_unmarked_glide { None } else { c };
 
         if let Some(ipa) = c {
             let doubled = g.shadda || sun_assimilated;
-            let dur = if doubled { Some(0.12) } else { None };
+            let dur = if doubled { Some(0.24) } else { None };
             out.push(Segment {
                 ipa: ipa.into(),
                 dur,
@@ -189,8 +229,15 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
             });
         }
 
+        if final_unmarked_glide {
+            push_vowel(&mut out, if g.letter == '\u{0648}' { "u" } else { "i" }, true, 0);
+            continue;
+        }
         let mut vowel = g.vowel.or(hamza_alif_vowel);
         let mut long = false;
+        if g.letter == '\u{0627}' && previous == Some('\u{0648}') && next != Some('\u{0644}') {
+            continue;
+        }
         if g.letter == 'ا' || g.letter == 'آ' || g.letter == 'ى' || g.letter == 'ٱ' {
             if g.letter == 'ا' && previous.is_some_and(|_| gs[i - 1].tanwin) {
                 // In common spelling the supporting alif follows the tanwin-bearing consonant;
@@ -211,7 +258,7 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
                 if let Some(last) = out.last_mut() {
                     last.dur = Some(0.18);
                 }
-            } else {
+            } else if !(i == 0 && !vowelled && next != Some('\u{0644}')) {
                 push_vowel(&mut out, "a", true, 0);
             }
             if g.tanwin {
@@ -250,6 +297,9 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
             if g.vowel.is_some() {
                 out.push(Segment::new("t"));
             }
+            if g.vowel.is_none() && out.last().is_some_and(is_vowel_segment) {
+                continue;
+            }
             vowel = Some(g.vowel.unwrap_or("a"));
             long = false;
         }
@@ -261,9 +311,15 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
             }
         } else if g.letter == 'و' || g.letter == 'ي' {
             // These are glides unless the preceding short vowel made them long-vowel letters.
-            if !g.sukun {
+            if c.is_none() && !g.sukun {
                 out.push(Segment::new(if g.letter == 'و' { "w" } else { "j" }));
             }
+        } else if !g.sukun
+            && !vowelled
+            && next == Some('\u{064A}')
+            && gs.get(i + 2).is_some()
+        {
+            push_vowel(&mut out, "a", false, 0);
         } else if !g.sukun
             && !vowelled
             && next.is_some_and(is_letter)
@@ -290,7 +346,7 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
             }
             let Some(next) = out.get(index + 1) else { return false };
             !is_vowel_segment(next)
-                && !out[index + 2..].iter().any(is_vowel_segment)
+                && out.get(index + 2).is_none_or(|after| !is_vowel_segment(after))
         };
         let stress = if is_heavy(last) {
             last
@@ -387,7 +443,11 @@ fn spelling_parts(word: &str, count: usize) -> Vec<String> {
             let next = nuclei[i];
             // Arabic onsets are usually a single consonant; keep the last consonant
             // before a new nucleus with that syllable.
-            cuts.push(if next > previous + 1 { next - 1 } else { next });
+            let mut cut = if next > previous + 1 { next - 1 } else { next };
+            if graphemes[next - 1].1.contains('\u{0652}') {
+                cut = next;
+            }
+            cuts.push(cut);
         }
     } else {
         for i in 1..count {
@@ -441,6 +501,16 @@ fn is_punct(c: char) -> bool {
     )
 }
 
+fn normalize_digits(text: &str) -> String {
+    text.chars()
+        .map(|c| match c {
+            '\u{0660}'..='\u{0669}' => char::from_u32(c as u32 - 0x0660 + u32::from(b'0')).unwrap(),
+            '\u{06F0}'..='\u{06F9}' => char::from_u32(c as u32 - 0x06F0 + u32::from(b'0')).unwrap(),
+            _ => c,
+        })
+        .collect()
+}
+
 /// Mixed-script text-to-speech. Arabic tokens are always sent through the Arabic articulatory
 /// front end; Latin tokens keep the existing English G2P and allophone pass.
 pub fn text_to_phrases(text: &str, g2p: &EnglishG2P, dialect: ArabicDialect) -> Vec<Phrase> {
@@ -449,6 +519,8 @@ pub fn text_to_phrases(text: &str, g2p: &EnglishG2P, dialect: ArabicDialect) -> 
     let mut words = Vec::new();
     let mut latin = String::new();
     let normalized = expand_numbers(&text.replace('’', "'"));
+    let normalized = normalize_digits(&normalized);
+    let normalized = expand_numbers(&normalized);
     let mut chars = normalized.chars().peekable();
     let mut delimiter = String::new();
 
