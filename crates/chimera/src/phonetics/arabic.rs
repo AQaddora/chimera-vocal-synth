@@ -323,6 +323,7 @@ pub fn word_segments(word: &str, dialect: ArabicDialect) -> Vec<Segment> {
         } else if !g.sukun
             && !vowelled
             && next.is_some_and(is_letter)
+            && gs.get(i + 1).is_none_or(|n| n.vowel.is_none() && !n.sukun)
             && !matches!(next, Some('ا' | 'و' | 'ي' | 'ى'))
         {
             // Bare Arabic spelling omits most short vowels. Keep a conservative, predictable
