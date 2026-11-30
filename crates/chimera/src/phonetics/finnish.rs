@@ -781,6 +781,10 @@ fn is_thousands_sep(c: char) -> bool {
     matches!(c, ' ' | '\u{00A0}' | '\u{202F}')
 }
 
+fn is_horizontal_space(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, '\n' | '\r' | '\u{000B}' | '\u{000C}' | '\u{0085}' | '\u{2028}' | '\u{2029}')
+}
+
 fn has_three_digit_group(chars: &[char], sep_idx: usize) -> bool {
     sep_idx + 3 < chars.len()
         && is_thousands_sep(chars[sep_idx])
@@ -799,7 +803,7 @@ fn expand_numbers(text: &str) -> String {
             && (i == 0 || !(is_letter(chars[i - 1]) || chars[i - 1].is_ascii_digit()))
         {
             let mut j = i + 1;
-            while j < chars.len() && is_thousands_sep(chars[j]) {
+            while j < chars.len() && is_horizontal_space(chars[j]) {
                 j += 1;
             }
             chars.get(j).is_some_and(char::is_ascii_digit).then_some(j)

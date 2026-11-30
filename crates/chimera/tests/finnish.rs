@@ -73,6 +73,9 @@ fn numbers_are_read_out_in_finnish() {
     assert_eq!(to_phrases("sää on − 3")[0].words, ["sää", "on", "miinus", "kolme"]);
     assert_eq!(to_phrases("sää on - 3")[0].words, ["sää", "on", "miinus", "kolme"]);
     assert_eq!(to_phrases("sää on −\u{00A0}3,5")[0].words, ["sää", "on", "miinus", "kolme", "pilkku", "viisi"]);
+    assert_eq!(to_phrases("sää on −\t3")[0].words, ["sää", "on", "miinus", "kolme"]);
+    assert_eq!(to_phrases("sää on -\t 3")[0].words, ["sää", "on", "miinus", "kolme"]);
+    assert_eq!(to_phrases("sää on −\n3")[0].words, ["sää", "on", "kolme"]);
     assert_eq!(to_phrases("1 000")[0].words, ["tuhat"]);
     assert_eq!(to_phrases("12 500")[0].words, ["kaksitoista", "tuhatta", "viisisataa"]);
     assert_eq!(to_phrases("1\u{00A0}000\u{00A0}000")[0].words, ["miljoona"]);
