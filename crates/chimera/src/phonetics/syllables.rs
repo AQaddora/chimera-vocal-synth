@@ -237,8 +237,10 @@ enum Token {
 }
 
 /// Words (with the index of the front end that claims them), melisma marks and phrase punctuation,
-/// in order. For English and precomposed Hangul this is
-/// `text.match(/[A-Za-z'][A-Za-z'\-]*|[가-힣]+|(?<=\s|^)[~-](?=\s|$)|[.,;:!?\n]/g)`.
+/// in order. For English and precomposed Hangul this is the TypeScript engine's
+/// `text.match(/[A-Za-z'][A-Za-z'\-]*|[가-힣]+|(?<=\s|^)[~-](?=\s|$)|[.,;:!?\n]/g)`, except that
+/// a lone mark may also be followed by punctuation (`(?=\s|$|[.,;:!?…])`, any of
+/// [`is_lyric_punct`]): TypeScript dropped "star ~, how"'s hold, and its fixture has no such case.
 fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
     let s: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
@@ -272,7 +274,10 @@ fn lyric_tokens(text: &str, front_ends: &[&dyn FrontEnd]) -> Vec<Token> {
             i = j;
             continue;
         }
-        let melisma = (c == '~' || c == '-') && (i == 0 || js_is_space(s[i - 1])) && (i + 1 == s.len() || js_is_space(s[i + 1]));
+        // a "-" or "~" standing alone, though punctuation may follow it ("star ~,": dropped before,
+        // and the song came out a syllable short). On a word's edge ("~f", "g~") it holds nothing
+        let melisma = (c == '~' || c == '-') && (i == 0 || js_is_space(s[i - 1]))
+            && (i + 1 == s.len() || js_is_space(s[i + 1]) || is_lyric_punct(s[i + 1]));
         if melisma || is_lyric_punct(c) {
             out.push(Token::Mark(c));
         }
