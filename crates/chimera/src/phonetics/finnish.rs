@@ -2,7 +2,10 @@
 //!
 //! Finnish orthography is nearly phonemic, so no dictionary is needed:
 //! - Primary stress always falls on the first syllable of a word; secondary stress falls on odd
-//!   non-final syllables (`idx = 2, 4, …`). Unstressed vowels do not reduce.
+//!   non-final syllables, shifting from a light `CV` syllable onto an immediately following heavy
+//!   non-final syllable (Suomi, Toivanen & Ylitalo 2008: `ó-me-na-nàm-me` vs `ó-me-nà-na-ni`).
+//!   Compound cardinal numbers (`kolmekymmentäkaksi`, `seitsemäntoista`) stress each component.
+//!   Unstressed vowels do not reduce.
 //! - Voiceless stops `/p t̪ k/` use full glottal abduction during closure with a tight voice onset
 //!   time (`aspirated: Some(true), vot: Some(0.012)`): `/t/` uses the dental closure `t̪` (like
 //!   Finnish, Swedish, and Japanese) rather than English's alveolar `/t/`, and the tight 12 ms VOT
@@ -11,8 +14,9 @@
 //!   stressed vs `SHORT_VOWEL_STRESSED = 0.55`, ~2.5× contrast); doubled consonants
 //!   (`rr ll tt pp kk ss nn mm hh`) are single long geminates (`GEMINATE = 2.2` in speech;
 //!   consolidated into a single lengthened onset `155–175 ms` in singing).
-//! - `ng` between vowels is a long velar nasal `[ŋː]`, `ng` in a coda cluster is short `[ŋ]`, and
-//!   `nk` is `[ŋk]`.
+//! - `ng` between vowels is a long velar nasal `[ŋː]`, `ng` in a coda cluster is short `[ŋ]`,
+//!   `nk` is `[ŋk]`, medial `gn` (`magneetti`) is `[ŋn]`, and `n` assimilates before labials
+//!   (`menenpä` → `[mp]`, `Ahvenanmaa` → `[mː]`).
 //! - All 18 standard Finnish diphthongs stay in one syllable:
 //!   - Closing diphthongs (`ai au ei ou oi äi öi ui yi äy öy eu iu ey iy`) use calibrated Finnish
 //!     vowel targets (`ɑ̠i ɑ̠u̝ eɪ ou̝ oi æ̞i œi u̝i yi æ̞y œy eu̝ iu̝ ey iy`).
@@ -217,6 +221,18 @@ fn consonants_to_segments(cs: &[char]) -> Vec<Segment> {
                     i += 2;
                     continue;
                 }
+                ('n', 'p' | 'b') => {
+                    out.push(seg_consonant("m"));
+                    i += 1;
+                    continue;
+                }
+                ('n', 'm') => {
+                    let mut s = seg_consonant("m");
+                    s.length = Some(GEMINATE);
+                    out.push(s);
+                    i += 2;
+                    continue;
+                }
                 ('s', 'h') => {
                     out.push(seg_consonant("ʃ"));
                     i += 2;
@@ -338,28 +354,125 @@ fn split_syllables(typed: &str) -> Vec<RawSyllable> {
     syls
 }
 
-fn syllable_stress(idx: usize, len: usize) -> u8 {
-    if idx == 0 {
-        1
-    } else if idx.is_multiple_of(2) && idx + 1 < len {
-        2
-    } else {
-        0
+fn is_heavy(syl: &RawSyllable) -> bool {
+    syl.nucleus.len() >= 2 || !syl.coda.is_empty()
+}
+
+/// Assigns Finnish word stress: `primary` (`1` for a word or first compound component, `2` for
+/// subsequent compound components) on the first syllable, then trochaic secondary stress (`2`)
+/// starting at syllable 3 (`idx = 2`), skipping a light `CV` syllable when the next non-final
+/// syllable is heavy (Suomi, Toivanen & Ylitalo 2008: `ó-me-na-nàm-me` vs `ó-me-nà-na-ni`).
+fn assign_stresses(syls: &[RawSyllable], primary: u8) -> Vec<u8> {
+    let len = syls.len();
+    let mut stresses = vec![0u8; len];
+    if len == 0 {
+        return stresses;
     }
+    stresses[0] = primary;
+    let mut i = 2;
+    while i + 1 < len {
+        if !is_heavy(&syls[i]) && i + 2 < len && is_heavy(&syls[i + 1]) {
+            stresses[i + 1] = 2;
+            i += 3;
+        } else {
+            stresses[i] = 2;
+            i += 2;
+        }
+    }
+    stresses
+}
+
+/// If `lower` is an exact compound Finnish cardinal number (11..999 with 2+ components, such as
+/// `neljätoista`, `kolmekymmentäkaksi`, `seitsemänkymmentäviisi`, or
+/// `kaksisataakolmekymmentäkaksi`), returns the character length of each component so compound
+/// stress lands on each component's first syllable.
+fn split_cardinal_number(lower: &str) -> Option<Vec<usize>> {
+    let mut rem = lower;
+    let mut lens = Vec::new();
+    if let Some(rest) = rem.strip_prefix("sata")
+        && !rest.starts_with('a')
+    {
+        lens.push("sata".chars().count());
+        rem = rest;
+    } else if let Some((one, rest)) = ONES[2..].iter().find_map(|o| {
+        rem.strip_prefix(o)
+            .and_then(|r| r.strip_prefix("sataa"))
+            .map(|r| (*o, r))
+    }) {
+        lens.push(one.chars().count());
+        lens.push("sataa".chars().count());
+        rem = rest;
+    }
+    if !rem.is_empty() {
+        if rem == "kymmenen" {
+            lens.push("kymmenen".chars().count());
+            rem = "";
+        } else if let Some(one) = rem.strip_suffix("toista").filter(|o| ONES[1..].contains(o)) {
+            lens.push(one.chars().count());
+            lens.push("toista".chars().count());
+            rem = "";
+        } else if let Some((one, rest)) = ONES[2..].iter().find_map(|o| {
+            rem.strip_prefix(o)
+                .and_then(|r| r.strip_prefix("kymmentä"))
+                .map(|r| (*o, r))
+        }) {
+            lens.push(one.chars().count());
+            lens.push("kymmentä".chars().count());
+            if rest.is_empty() {
+                rem = "";
+            } else if ONES[1..].contains(&rest) {
+                lens.push(rest.chars().count());
+                rem = "";
+            } else {
+                return None;
+            }
+        } else if ONES[1..].contains(&rem) {
+            lens.push(rem.chars().count());
+            rem = "";
+        } else {
+            return None;
+        }
+    }
+    (rem.is_empty() && lens.len() >= 2).then_some(lens)
+}
+
+/// Splits a Finnish word into `(syllable, stress)` pairs, giving compound cardinal numbers
+/// component-initial secondary stress while preserving original casing.
+fn word_syllables(typed: &str) -> Vec<(RawSyllable, u8)> {
+    let nfc = normalize_nfc(typed);
+    if !nfc.contains(['\'', '’']) {
+        let orig: Vec<char> = nfc.chars().filter(|c| is_letter(*c)).collect();
+        let lower: String = orig.iter().map(|c| c.to_lowercase().next().unwrap_or(*c)).collect();
+        if let Some(lens) = split_cardinal_number(&lower) {
+            let mut out = Vec::new();
+            let mut pos = 0;
+            for (comp_idx, n) in lens.into_iter().enumerate() {
+                let part: String = orig[pos..pos + n].iter().collect();
+                pos += n;
+                let syls = split_syllables(&part);
+                let stresses = assign_stresses(&syls, if comp_idx == 0 { 1 } else { 2 });
+                out.extend(syls.into_iter().zip(stresses));
+            }
+            return out;
+        }
+    }
+    let syls = split_syllables(&nfc);
+    let stresses = assign_stresses(&syls, 1);
+    syls.into_iter().zip(stresses).collect()
 }
 
 /// One Finnish word to spoken segments with primary/secondary stress, long vowels, and geminates.
 pub fn word(typed: &str) -> Vec<Segment> {
-    let syls = split_syllables(typed);
+    let syls = word_syllables(typed);
     if syls.is_empty() {
         return Vec::new();
     }
     let len = syls.len();
     let mut out: Vec<Segment> = Vec::new();
-    for (idx, syl) in syls.iter().enumerate() {
-        let stress = syllable_stress(idx, len);
+    for (idx, (syl, stress)) in syls.iter().enumerate() {
+        let stress = *stress;
         let mut onset = consonants_to_segments(&syl.onset);
-        // Merge cross-syllable geminates and ng/nk into a single spoken consonant
+        // Merge cross-syllable geminates, ng/nk, labial nasal assimilation (np/nb/nm), and gn→ŋn
         if let (Some(prev), Some(first)) = (out.last_mut(), onset.first()) {
             if prev.ipa == "n" && first.ipa == "g" {
                 prev.ipa = "ŋ".into();
@@ -367,13 +480,24 @@ pub fn word(typed: &str) -> Vec<Segment> {
                 onset.remove(0);
             } else if prev.ipa == "n" && first.ipa == "k" {
                 prev.ipa = "ŋ".into();
+            } else if prev.ipa == "n" && matches!(first.ipa.as_str(), "p" | "b") {
+                prev.ipa = "m".into();
+            } else if prev.ipa == "n" && first.ipa == "m" {
+                prev.ipa = "m".into();
+                prev.length = Some(GEMINATE);
+                onset.remove(0);
+            } else if prev.ipa == "g" && first.ipa == "n" {
+                prev.ipa = "ŋ".into();
             } else if prev.ipa == first.ipa && prev.stress.is_none() {
                 prev.length = Some(GEMINATE);
                 onset.remove(0);
             }
         }
         out.extend(onset);
-        let short_scale = if stress == 1 {
+        // `durations.rs` treats both `stress == 1` and `stress == 2` as stressed (full Klatt
+        // inherent vowel duration + post-voiceless-stop lengthening), so both use `SHORT_VOWEL_STRESSED`
+        // and `LONG_VOWEL`.
+        let short_scale = if stress > 0 {
             SHORT_VOWEL_STRESSED
         } else if idx + 1 < len {
             SHORT_VOWEL_MEDIAL
@@ -382,7 +506,7 @@ pub fn word(typed: &str) -> Vec<Segment> {
         };
         let (ipa, mut len_scale) = match syl.nucleus.as_slice() {
             [a] => (single_vowel_ipa(*a), short_scale),
-            [a, b] if a == b => (single_vowel_ipa(*a), if stress == 1 { LONG_VOWEL } else { LONG_VOWEL * 1.25 }),
+            [a, b] if a == b => (single_vowel_ipa(*a), if stress > 0 { LONG_VOWEL } else { LONG_VOWEL * 1.25 }),
             [a, b] => (diphthong_ipa(*a, *b).map_or_else(|| single_vowel_ipa(*a), |(d, _)| d), DIPHTHONG_LEN),
             _ => ("ɑ̠", short_scale),
         };
@@ -405,15 +529,12 @@ pub fn word(typed: &str) -> Vec<Segment> {
     out
 }
 
-/// One Finnish word's sung syllables, consolidating cross-syllable geminates and `ng`/`nk`.
+/// One Finnish word's sung syllables, consolidating cross-syllable geminates and assimilations.
 fn sung_syllables(typed: &str) -> Vec<Syllable> {
-    let raw = split_syllables(typed);
-    let len = raw.len();
+    let raw = word_syllables(typed);
     let mut out: Vec<Syllable> = raw
-        .iter()
-        .enumerate()
-        .map(|(idx, syl)| {
-            let stress = syllable_stress(idx, len);
+        .into_iter()
+        .map(|(syl, stress)| {
             let (ipa, offglide_share) = match syl.nucleus.as_slice() {
                 [a] => (single_vowel_ipa(*a), None),
                 [a, b] if a == b => (single_vowel_ipa(*a), None),
@@ -423,7 +544,7 @@ fn sung_syllables(typed: &str) -> Vec<Syllable> {
             let onset = consonants_to_segments(&syl.onset).into_iter().map(|s| Segment { length: None, ..s }).collect();
             let coda = consonants_to_segments(&syl.coda).into_iter().map(|s| Segment { length: None, ..s }).collect();
             Syllable {
-                text: syl.text.clone(),
+                text: syl.text,
                 onset,
                 nucleus: Segment { ipa: ipa.into(), stress: Some(stress), ..Default::default() },
                 coda,
@@ -444,6 +565,17 @@ fn sung_syllables(typed: &str) -> Vec<Syllable> {
             prev.coda.pop();
             next.onset[0] = Segment { ipa: "ŋ".into(), dur: Some(0.155), ..Default::default() };
         } else if last_coda.ipa == "n" && first_onset.ipa == "k" {
+            if let Some(c) = prev.coda.last_mut() {
+                c.ipa = "ŋ".into();
+            }
+        } else if last_coda.ipa == "n" && matches!(first_onset.ipa.as_str(), "p" | "b") {
+            if let Some(c) = prev.coda.last_mut() {
+                c.ipa = "m".into();
+            }
+        } else if last_coda.ipa == "n" && first_onset.ipa == "m" {
+            prev.coda.pop();
+            next.onset[0].dur = sung_geminate_dur("m");
+        } else if last_coda.ipa == "g" && first_onset.ipa == "n" {
             if let Some(c) = prev.coda.last_mut() {
                 c.ipa = "ŋ".into();
             }

@@ -219,3 +219,86 @@ fn finnish_lyrics_plan_as_a_song_with_balanced_opening_diphthongs() {
     assert!(pair[0].t1 - pair[0].t0 > 0.08);
     assert!(pair[1].t1 - pair[1].t0 > 0.12);
 }
+
+#[test]
+fn weight_sensitive_secondary_stress_and_duration() {
+    let stresses = |w: &str| -> Vec<u8> { word(w).into_iter().filter_map(|s| s.stress).collect() };
+    // Light 3rd (`na`) before heavy non-final 4th (`nam`) shifts secondary stress onto 4th
+    assert_eq!(stresses("omenanamme"), [1, 0, 0, 2, 0]);
+    assert_eq!(stresses("puhelimessa"), [1, 0, 0, 2, 0]);
+    // Light 3rd before light 4th stays on 3rd
+    assert_eq!(stresses("omenanani"), [1, 0, 2, 0, 0]);
+    // Word-final heavy 4th (`let`) never takes secondary stress
+    assert_eq!(stresses("Revontulet"), [1, 0, 2, 0]);
+    // Sung syllables carry the same stress pattern
+    let sung: Vec<Option<u8>> = lyrics_to_syllables("omenanamme").into_iter().map(|s| s.nucleus.stress).collect();
+    assert_eq!(sung, [Some(1), Some(0), Some(0), Some(2), Some(0)]);
+
+    // Secondary-stressed short vowels use SHORT_VOWEL_STRESSED (0.55), not 1.00 (~155 ms)
+    let om = word("omenanamme");
+    let stressed_a = om.iter().find(|s| s.stress == Some(2)).expect("secondary-stressed vowel");
+    assert_eq!(stressed_a.length, Some(0.55));
+    let inputs: Vec<_> = to_phrases("omenanamme").into_iter().map(|p| chimera::phonetics::planner::PhraseInput {
+        segments: p.segments,
+        intonation: Some(p.intonation),
+        pause: Some(p.pause),
+    }).collect();
+    let plan = plan_phrases(&inputs, &PlanOptions { body: BodyMix::from("female"), t0: 0.0, ..Default::default() });
+    for seg in &plan.segments {
+        if seg.ipa == "ɑ̠" {
+            let dur = seg.t1 - seg.t0;
+            assert!(dur < 0.115, "short ɑ̠ in omenanamme stretched to {dur:.3}s: {:?}", plan.segments);
+        }
+    }
+}
+
+#[test]
+fn compound_numbers_stress_each_component() {
+    let stresses = |s: &str| -> Vec<u8> {
+        to_phrases(s)[0].segments.iter().filter_map(|seg| seg.stress).collect()
+    };
+    assert_eq!(to_phrases("32")[0].words, ["kolmekymmentäkaksi"]);
+    assert_eq!(stresses("32"), [1, 0, 2, 0, 0, 2, 0]);
+    assert_eq!(stresses("kolmekymmentäkaksi"), [1, 0, 2, 0, 0, 2, 0]);
+    assert_eq!(stresses("75"), [1, 0, 0, 2, 0, 0, 2, 0]);
+    // Cross-component n+k assimilation survives compound splitting (`seitsemän` + `kymmentä`)
+    assert!(ipa(&to_phrases("75")[0].segments).contains("ŋk"));
+    assert_eq!(stresses("17"), [1, 0, 0, 2, 0]);
+    assert_eq!(stresses("232"), [1, 0, 2, 0, 2, 0, 2, 0, 0, 2, 0]);
+    // Non-number words starting with `sata` stay normal words
+    assert_eq!(stresses("sataa"), [1, 0]);
+    assert_eq!(stresses("satama"), [1, 0, 0]);
+    // Short -tä in 32 is no longer stretched to ~156 ms
+    let inputs: Vec<_> = to_phrases("32").into_iter().map(|p| chimera::phonetics::planner::PhraseInput {
+        segments: p.segments,
+        intonation: Some(p.intonation),
+        pause: Some(p.pause),
+    }).collect();
+    let plan = plan_phrases(&inputs, &PlanOptions { body: BodyMix::from("female"), t0: 0.0, ..Default::default() });
+    let ae = plan.segments.iter().find(|s| s.ipa == "æ̞").expect("-tä vowel");
+    assert!(ae.t1 - ae.t0 < 0.115, "short -tä in 32 stretched to {:.3}s", ae.t1 - ae.t0);
+}
+
+#[test]
+fn labial_nasal_and_gn_assimilation() {
+    // n + p/b → m + p/b
+    assert_eq!(ipa(&word("menenpä")), "menempæ̞");
+    assert_eq!(ipa(&word("onpa")), "ompɑ̠");
+    // n + m → geminate mː
+    let ahv = word("Ahvenanmaa");
+    assert_eq!(ipa(&ahv), "ɑ̠hvenɑ̠mɑ̠");
+    let m = ahv.iter().find(|s| s.ipa == "m").expect("assimilated geminate m");
+    assert_eq!(m.length, Some(2.2));
+    // Medial gn → ŋn, word-initial gn stays gn
+    assert_eq!(ipa(&word("magneetti")), "mɑ̠ŋnet̪i");
+    assert_eq!(ipa(&word("gneissi")), "gneɪsi");
+    // Sing applies the same assimilations
+    let sung_ahv = lyrics_to_syllables("Ahvenanmaa");
+    assert!(sung_ahv[2].coda.is_empty());
+    assert_eq!(sung_ahv[3].onset[0].ipa, "m");
+    assert_eq!(sung_ahv[3].onset[0].dur, Some(0.155));
+    let sung_men = lyrics_to_syllables("menenpä");
+    assert_eq!(sung_men[1].coda.last().map(|s| s.ipa.as_str()), Some("m"));
+    let sung_mag = lyrics_to_syllables("magneetti");
+    assert_eq!(sung_mag[0].coda.last().map(|s| s.ipa.as_str()), Some("ŋ"));
+}
