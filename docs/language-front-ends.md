@@ -33,6 +33,7 @@ Korean and Mandarin need (`ɕ ʑ tɕ dʑ tʂ dʐ ɥ`, step 3), aspiration as the
 | Han | Mandarin | `public/data/mandarin.txt.gz` (208 KB, fetched when lyrics have Han characters) | `phonetics/mandarin.rs` |
 | Latin with tones | Mandarin as pinyin | nothing (checked against Mandarin's 411 syllables) | `phonetics/mandarin.rs` (`Pinyin`) |
 | Latin, when chosen | Turkish | nothing: spelling rules, stress by rule ([turkish.md](turkish.md)) | `phonetics/turkish.rs` |
+| Arabic | Arabic | nothing: spelling rules; the vowel marks where they are written, a guess where they aren't ([arabic.md](arabic.md)) | `phonetics/arabic.rs` |
 
 The router (`read_lyrics` in `syllables.rs`) sends each word to the front end whose script it is
 in, so a line can mix them (`我爱你 hello 빵야 nǐhǎo`). It also handles what every language
@@ -355,8 +356,6 @@ exactly as before, and no built-in front end writes one now: Mandarin's tones we
 its listener chose the melody as written (above).
 
 ## Adding a language
-
-Arabic vowel marks are needed for a good reading; unvowelled text uses a conservative short-/a/ fallback.
 
 1. **Map its sounds onto the inventory.** Add missing ones between their neighbours, as
    `ɕ ʑ tɕ dʑ tʂ dʐ ɥ` were, and let `chimera calibrate consonants` set a fricative's constriction:

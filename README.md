@@ -116,6 +116,8 @@ bun tools/musicxml-to-notes.ts score.mxl P1 --out p1.json   # a score's part →
   speakers, phone by phone (the TSP speech database).
 - [docs/russian.md](docs/russian.md): how Russian text is read, and what is approximate.
 - [docs/turkish.md](docs/turkish.md): how Turkish text is read: k, g and l, ğ, stress.
+- [docs/arabic.md](docs/arabic.md): how Arabic text is read: the vowel marks, the article, text with
+  no marks.
 - [docs/hill-climb/](docs/hill-climb/): the rules and log for tuning the voice one measured
   step at a time.
 - [docs/rig.md](docs/rig.md): the body rig the 3D head can be worn on.
