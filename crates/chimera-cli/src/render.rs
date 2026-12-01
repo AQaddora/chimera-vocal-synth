@@ -11,6 +11,7 @@ use chimera::creatures::types::ParamRole;
 use chimera::creatures::voice::CreatureVoice;
 use chimera::creatures::{CREATURES, creature_by_id};
 use chimera::math::{js_max, js_min, js_round, log10};
+use chimera::phonetics::arabic::{self, ArabicDialect};
 use chimera::phonetics::beatbox::{BEAT_PRESETS, BEAT_SOUNDS, BeatStep, beat_ready, parse_beat};
 use chimera::phonetics::english::{EnglishG2P, Phrase};
 use chimera::phonetics::ipa::{skipped_ipa, tokenize_ipa};
@@ -275,6 +276,26 @@ pub fn turkish(ctx: &Ctx, a: &[String]) -> Result<(), String> {
     let text = arg(a, 1, "Merhaba, nasılsın?");
     let body_name = arg(a, 2, "male");
     let s = say_phrases(&turkish::to_phrases(text), body_name, false)?;
+    println!("{}", s.shown);
+    let file = wav_name(name);
+    ctx.write_wav(&file, &s.out)?;
+    println!("wrote {file}  {} s", fixed(s.out.len() as f64 / FS, 2));
+    Ok(())
+}
+
+/// Arabic text through its spelling rules and the phrase planner, as Speak says it with AR
+/// chosen (Latin-script words are read as English).
+/// `render arabic <out> ["نص عربي."] [body] [msa|egyptian]`
+pub fn arabic(ctx: &Ctx, a: &[String]) -> Result<(), String> {
+    let name = arg(a, 0, "out/arabic");
+    let text = arg(a, 1, "صَوْتٌ وَاضِحٌ يَتَحَرَّكُ فِي الْهَوَاءِ.");
+    let body_name = arg(a, 2, "male");
+    let dialect = match arg(a, 3, "msa") {
+        "msa" => ArabicDialect::Msa,
+        "egyptian" => ArabicDialect::Egyptian,
+        d => return Err(format!("no Arabic pronunciation {d}: msa or egyptian")),
+    };
+    let s = say_phrases(&arabic::text_to_phrases(text, &g2p()?, dialect), body_name, false)?;
     println!("{}", s.shown);
     let file = wav_name(name);
     ctx.write_wav(&file, &s.out)?;
